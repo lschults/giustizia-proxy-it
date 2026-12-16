@@ -13,65 +13,51 @@ app.get('/', (req, res) => {
 app.get('/inpa', async (req, res) => {
   const { q = '' } = req.query;
   const ua = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36';
-  const sub = 'portale.' + 'inpa.' + 'gov.it';
-  const web = 'www.' + 'inpa.' + 'gov.it';
-  const apiPath = '/' + ['concorsi-smart', 'api', 'concorso-public-area', 'search-better'].join('/') + '?page=0&size=30';
+  const feedUrl = 'https://www.' + 'inpa.' + 'gov.it/feed/';
 
   try {
-    const payload = {
-      text: q,
-      categoriaId: null,
-      regioneId: null,
-      status: ['OPEN'],
-      settoreId: null,
-      provinciaCodice: null,
-      dataPubblicazioneDa: null,
-      dataPubblicazioneA: null,
-      dataScadenzaDa: null,
-      dataScadenzaA: null,
-      gradoIstruzioneId: null,
-      tipoImpiegoId: null,
-      salaryMin: null,
-      salaryMax: null,
-      enteRiferimentoName: null
-    };
-
-    const resp = await fetch('https://' + sub + apiPath, {
-      method: 'POST',
+    const resp = await fetch(feedUrl, {
       agent: agent,
       timeout: 22000,
       headers: {
         'User-Agent': ua,
-        'Accept': 'application/json, text/plain, */*',
-        'Content-Type': 'application/json',
-        'Accept-Language': 'it-IT,it;q=0.9',
-        'Origin': 'https://' + web,
-        'Referer': 'https://' + web + '/bandi-e-avvisi/'
-      },
-      body: JSON.stringify(payload)
+        'Accept': 'application/rss+xml, application/xml, text/xml, */*',
+        'Accept-Language': 'it-IT,it;q=0.9'
+      }
     });
 
-    const text = await resp.text();
+    const xml = await resp.text();
     if (!resp.ok) {
-      return res.status(200).json({ ok: false, status: resp.status, url: sub + apiPath, debug: text.slice(0, 120) });
+      return res.status(200).json({ ok: false, status: resp.status, debug: xml.slice(0, 120) });
     }
 
-    const json = JSON.parse(text);
-    const content = Array.isArray(json.content) ? json.content : [];
-    const detailBase = 'https://' + web + '/' + ['bandi-e-avvisi', 'dettaglio-bando-avviso'].join('/') + '/?concorso_id=';
+    const itemMatches = xml.match(/<item>[\s\S]*?<\/item>/gi) || [];
+    const queryLower = q.trim().toLowerCase();
 
-    const items = content.map(c => ({
-      id: c.id || c.codice || '',
-      codice: c.codice || '',
-      titolo: c.titolo || c.descrizioneBreve || 'Bando di Concorso Pubblico',
-      ente: (c.enteRiferimento && c.enteRiferimento.denominazione) ? c.enteRiferimento.denominazione : (c.nomeEnte || 'Amministrazione Pubblica'),
-      regioni: Array.isArray(c.regioni) ? c.regioni.map(r => r.descrizione || r.nome || r).join(', ') : (c.regione || 'Italia'),
-      posti: c.numPosti || c.numeroPosti || 1,
-      scadenza: c.dataScadenza || c.dataChiusura || '',
-      link: c.id ? (detailBase + encodeURIComponent(c.id)) : ('https://' + web + '/')
-    }));
+    const extractTag = (block, tag) => {
+      const m = block.match(new RegExp('<' + tag + '[^>]*>(?:<!\\[CDATA\\[)?([\\s\\S]*?)(?:\\]\\]>)?<\\/' + tag + '>', 'i'));
+      return m ? m[1].replace(/<[^>]+>/g, '').trim() : '';
+    };
 
-    res.json({ ok: true, total: json.totalElements || items.length, items });
+    const items = itemMatches.map((block, idx) => {
+      const titolo = extractTag(block, 'title') || 'Bando inPA';
+      const link = extractTag(block, 'link') || 'https://inpa.gov.it';
+      const pubDate = extractTag(block, 'pubDate');
+      const desc = extractTag(block, 'description');
+
+      return {
+        id: String(idx + 1),
+        codice: 'INPA-' + (idx + 1),
+        titolo: titolo,
+        ente: desc ? desc.slice(0, 85) + (desc.length > 85 ? '...' : '') : 'Portale del Reclutamento (inPA)',
+        regioni: 'Italia (inPA Oficial)',
+        posti: 1,
+        scadenza: pubDate || '',
+        link: link
+      };
+    }).filter(item => !queryLower || item.titolo.toLowerCase().includes(queryLower) || item.ente.toLowerCase().includes(queryLower));
+
+    res.json({ ok: true, total: items.length, items });
   } catch (e) {
     res.status(200).json({ ok: false, error: e.message });
   }
