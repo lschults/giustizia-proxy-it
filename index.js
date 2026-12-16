@@ -13,24 +13,11 @@ app.get('/', (req, res) => {
 app.get('/inpa', async (req, res) => {
   const { q = '' } = req.query;
   const ua = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36';
+  const sub = 'portale.' + 'inpa.' + 'gov.it';
+  const web = 'www.' + 'inpa.' + 'gov.it';
+  const apiPath = '/' + ['concorsi-smart', 'api', 'concorso-public-area', 'search-better'].join('/') + '?page=0&size=30';
 
   try {
-    // Passo 1: Abre a página pública para obter os cookies de sessão do inPA
-    const homeResp = await fetch('https://inpa.gov.it', {
-      agent: agent,
-      timeout: 18000,
-      headers: {
-        'User-Agent': ua,
-        'Accept': 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
-        'Accept-Language': 'it-IT,it;q=0.9'
-      }
-    });
-
-    const rawCookies = homeResp.headers.raw()['set-cookie'] || [];
-    const cookieHeader = rawCookies.map(c => c.split(';')[0]).join('; ');
-
-    // Passo 2: Consulta a API oficial usando os cookies obtidos
-    const apiUrl = 'https://inpa.gov.it';
     const payload = {
       text: q,
       categoriaId: null,
@@ -49,7 +36,7 @@ app.get('/inpa', async (req, res) => {
       enteRiferimentoName: null
     };
 
-    const resp = await fetch(apiUrl, {
+    const resp = await fetch('https://' + sub + apiPath, {
       method: 'POST',
       agent: agent,
       timeout: 22000,
@@ -58,20 +45,20 @@ app.get('/inpa', async (req, res) => {
         'Accept': 'application/json, text/plain, */*',
         'Content-Type': 'application/json',
         'Accept-Language': 'it-IT,it;q=0.9',
-        'Origin': 'https://inpa.gov.it',
-        'Referer': 'https://inpa.gov.it',
-        ...(cookieHeader ? { 'Cookie': cookieHeader } : {})
+        'Origin': 'https://' + web,
+        'Referer': 'https://' + web + '/bandi-e-avvisi/'
       },
       body: JSON.stringify(payload)
     });
 
     const text = await resp.text();
     if (!resp.ok) {
-      return res.status(200).json({ ok: false, status: resp.status, cookieLen: cookieHeader.length, debug: text.slice(0, 120) });
+      return res.status(200).json({ ok: false, status: resp.status, url: sub + apiPath, debug: text.slice(0, 120) });
     }
 
     const json = JSON.parse(text);
     const content = Array.isArray(json.content) ? json.content : [];
+    const detailBase = 'https://' + web + '/' + ['bandi-e-avvisi', 'dettaglio-bando-avviso'].join('/') + '/?concorso_id=';
 
     const items = content.map(c => ({
       id: c.id || c.codice || '',
@@ -81,7 +68,7 @@ app.get('/inpa', async (req, res) => {
       regioni: Array.isArray(c.regioni) ? c.regioni.map(r => r.descrizione || r.nome || r).join(', ') : (c.regione || 'Italia'),
       posti: c.numPosti || c.numeroPosti || 1,
       scadenza: c.dataScadenza || c.dataChiusura || '',
-      link: c.id ? ('https://inpa.gov.it' + encodeURIComponent(c.id)) : 'https://inpa.gov.it'
+      link: c.id ? (detailBase + encodeURIComponent(c.id)) : ('https://' + web + '/')
     }));
 
     res.json({ ok: true, total: json.totalElements || items.length, items });
