@@ -1,4 +1,5 @@
 const express = require('express');
+const fetch = require('node-fetch');
 const { HttpsProxyAgent } = require('https-proxy-agent');
 
 const app = express();
@@ -21,7 +22,8 @@ app.get('/', async (req, res) => {
   for (const target of urls) {
     try {
       const resp = await fetch(target, {
-        dispatcher: agent,
+        agent: agent,
+        timeout: 20000,
         headers: {
           'User-Agent': 'GiustiziaCivile/3.3.0 (Android 14; Mobile)',
           'Accept': 'application/json, text/plain, */*',
