@@ -14,8 +14,9 @@ app.get('/', async (req, res) => {
 
   const qs = `idUfficio=${encodeURIComponent(idufficio)}&registro=${encodeURIComponent(registro)}&numeroRuolo=${encodeURIComponent(ruolo)}&annoRuolo=${encodeURIComponent(anno)}`;
   const urls = [
-    'https://' + 'giustiziacivile.giustizia.it' + '/giustiziacivile/api/v1/fascicoli?' + qs,
-    'https://' + 'mob1.giustiziacivile.gov.it' + '/giustiziacivile/api/v1/fascicoli?' + qs
+    'https://giustiziacivile.gov.it?' + qs,
+    'https://giustiziacivile.gov.it?' + qs,
+    'https://giustiziacivile.gov.it?' + qs
   ];
 
   const logs = [];
@@ -25,13 +26,15 @@ app.get('/', async (req, res) => {
         agent: agent,
         timeout: 20000,
         headers: {
-          'User-Agent': 'GiustiziaCivile/3.3.0 (Android 14; Mobile)',
-          'Accept': 'application/json, text/plain, */*',
-          'Accept-Language': 'it-IT,it;q=0.9'
+          'User-Agent': 'okhttp/4.12.0',
+          'X-Client-App': 'it.giustizia.giustiziacivile',
+          'X-Client-Version': '3.4.0',
+          'Accept': 'application/json',
+          'Accept-Language': 'it-IT'
         }
       });
       const text = await resp.text();
-      logs.push(`${registro} -> HTTP ${resp.status}`);
+      logs.push(`${registro} -> HTTP ${resp.status} (${text.slice(0, 80).replace(/<[^>]*>/g, '').trim()})`);
       if (resp.ok && text) {
         const json = JSON.parse(text);
         if (json && (json.statoFascicolo || json.storico || json.idFascicolo || json.eventi)) {
