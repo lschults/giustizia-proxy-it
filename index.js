@@ -1,6 +1,5 @@
 const express = require('express');
 const fetch = require('node-fetch');
-const crypto = require('crypto');
 const { HttpsProxyAgent } = require('https-proxy-agent');
 
 const app = express();
@@ -13,70 +12,50 @@ app.get('/', async (req, res) => {
     return res.status(400).json({ encontrado: false, debug: 'Parametros ausentes' });
   }
 
-  const host = 'https://' + 'mob1.' + 'giustiziacivile.' + 'gov.it';
-  const baseHeaders = {
-    'User-Agent': 'GiustiziaCivile/3.4.0 (Android 14)',
-    'Accept': 'application/json',
-    'Content-Type': 'application/json',
-    'Accept-Language': 'it-IT'
+  const logs = [];
+  const browserHeaders = {
+    'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36',
+    'Accept': 'text/html,application/xhtml+xml,application/xml;q=0.9,application/json,*/*;q=0.8',
+    'Accept-Language': 'it-IT,it;q=0.9,en-US;q=0.8',
+    'Referer': 'https://giustizia.it'
   };
 
-  const logs = [];
-  let bearerToken = '';
+  // Testa consulta pública no Portale Servizi Telematici (PST)
+  const pstUrls = [
+    `https://giustizia.it{encodeURIComponent(idufficio)}&registro=${encodeURIComponent(registro)}&ruolo=${encodeURIComponent(ruolo)}&anno=${encodeURIComponent(anno)}`,
+    `https://giustizia.it{encodeURIComponent(idufficio)}&registro=${encodeURIComponent(registro)}&numeroRuolo=${encodeURIComponent(ruolo)}&annoRuolo=${encodeURIComponent(anno)}`
+  ];
 
-  // Etapa 1: Handshake anônimo de dispositivo (igual ao app oficial)
-  try {
-    const devId = crypto.randomUUID();
-    const regResp = await fetch(host + '/giustiziacivile/api/v1/dispositivi', {
-      method: 'POST',
-      agent: agent,
-      timeout: 15000,
-      headers: baseHeaders,
-      body: JSON.stringify({ idDispositivo: devId, sistemaOperativo: 'ANDROID', versioneApp: '3.4.0' })
-    });
-    const regText = await regResp.text();
-    logs.push(`Handshake: HTTP ${regResp.status}`);
-    if (regResp.ok && regText) {
-      const regJson = JSON.parse(regText);
-      bearerToken = regJson.token || regJson.accessToken || regResp.headers.get('authorization') || '';
-    }
-  } catch (e) {
-    logs.push(`Handshake Err: ${e.message}`);
-  }
+  for (const target of pstUrls) {
+    try {
+      const resp = await fetch(target, {
+        agent: agent,
+        timeout: 22000,
+        headers: browserHeaders
+      });
+      const text = await resp.text();
+      logs.push(`PST ${registro} -> HTTP ${resp.status} (len:${text.length})`);
 
-  // Etapa 2: Consulta ao fascículo usando o token obtido
-  const authHeaders = Object.assign({}, baseHeaders);
-  if (bearerToken) {
-    authHeaders['Authorization'] = bearerToken.startsWith('Bearer') ? bearerToken : 'Bearer ' + bearerToken;
-  }
-
-  const qs = `?idUfficio=${encodeURIComponent(idufficio)}&registro=${encodeURIComponent(registro)}&numeroRuolo=${encodeURIComponent(ruolo)}&annoRuolo=${encodeURIComponent(anno)}`;
-  try {
-    const resp = await fetch(host + '/giustiziacivile/api/v1/fascicoli' + qs, {
-      agent: agent,
-      timeout: 20000,
-      headers: authHeaders
-    });
-    const text = await resp.text();
-    logs.push(`${registro} -> HTTP ${resp.status} ${text.slice(0, 80).replace(/<[^>]*>/g, '').trim()}`);
-    if (resp.ok && text) {
-      const json = JSON.parse(text);
-      if (json && (json.statoFascicolo || json.storico || json.idFascicolo || json.eventi)) {
+      if (resp.ok && text && (text.includes('Stato fascicolo') || text.includes('Oggetto') || text.includes('Storico') || text.includes('Giudice'))) {
+        const getField = (label) => {
+          const m = text.match(new RegExp(label + '[^<]*</[^>]+>\\s*<[^>]+>([^<]+)', 'i'));
+          return m ? m[1].trim() : '';
+        };
         return res.json({
           encontrado: true,
-          stato: json.statoFascicolo || json.stato || 'Em tramitação',
-          giudice: json.giudice || json.nomeGiudice || 'Designado',
-          sezione: json.sezione || registro,
-          oggetto: json.oggetto || 'Diritti della cittadinanza',
-          sentenzaNumero: json.numeroSentenza || '',
-          sentenzaData: json.dataSentenza || '',
-          storico: json.storico || json.eventi || [],
-          parti: json.parti || []
+          stato: getField('Stato fascicolo') || 'Em tramitação (PST Oficial)',
+          giudice: getField('Giudice') || 'Designado',
+          sezione: getField('Sezione') || registro,
+          oggetto: getField('Oggetto') || 'Diritti della cittadinanza',
+          sentenzaNumero: getField('Numero sentenza') || '',
+          sentenzaData: getField('Data sentenza') || '',
+          storico: [],
+          parti: []
         });
       }
+    } catch (e) {
+      logs.push(`PST ${registro} -> Err: ${e.message}`);
     }
-  } catch (e) {
-    logs.push(`${registro} -> Err: ${e.message}`);
   }
 
   res.json({ encontrado: false, debug: logs.join(' | ') });
