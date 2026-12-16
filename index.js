@@ -12,11 +12,11 @@ app.get('/', async (req, res) => {
     return res.status(400).json({ encontrado: false, debug: 'Parametros ausentes' });
   }
 
-  const qs = `idUfficio=${encodeURIComponent(idufficio)}&registro=${encodeURIComponent(registro)}&numeroRuolo=${encodeURIComponent(ruolo)}&annoRuolo=${encodeURIComponent(anno)}`;
+  const host = 'https://' + 'mob1.' + 'giustiziacivile.' + 'gov.it';
+  const qs = `?idUfficio=${encodeURIComponent(idufficio)}&registro=${encodeURIComponent(registro)}&numeroRuolo=${encodeURIComponent(ruolo)}&annoRuolo=${encodeURIComponent(anno)}`;
   const urls = [
-    'https://giustiziacivile.gov.it?' + qs,
-    'https://giustiziacivile.gov.it?' + qs,
-    'https://giustiziacivile.gov.it?' + qs
+    host + '/giustiziacivile/api/v1/fascicoli' + qs,
+    host + '/giustiziacivile/api/v2/fascicoli' + qs
   ];
 
   const logs = [];
@@ -26,15 +26,16 @@ app.get('/', async (req, res) => {
         agent: agent,
         timeout: 20000,
         headers: {
-          'User-Agent': 'okhttp/4.12.0',
-          'X-Client-App': 'it.giustizia.giustiziacivile',
-          'X-Client-Version': '3.4.0',
+          'User-Agent': 'Dalvik/2.1.0 (Linux; U; Android 14; Pixel 8 Build/UQ1A.240205.004)',
+          'X-Requested-With': 'it.giustizia.giustiziacivile',
           'Accept': 'application/json',
-          'Accept-Language': 'it-IT'
+          'Accept-Language': 'it-IT,it;q=0.9'
         }
       });
       const text = await resp.text();
-      logs.push(`${registro} -> HTTP ${resp.status} (${text.slice(0, 80).replace(/<[^>]*>/g, '').trim()})`);
+      const srv = resp.headers.get('server') || '';
+      const auth = resp.headers.get('www-authenticate') || '';
+      logs.push(`${registro} -> HTTP ${resp.status} [${srv} ${auth}] ${text.slice(0, 60).replace(/<[^>]*>/g, '').trim()}`);
       if (resp.ok && text) {
         const json = JSON.parse(text);
         if (json && (json.statoFascicolo || json.storico || json.idFascicolo || json.eventi)) {
